@@ -1,17 +1,27 @@
 import os
 import queue
+import runpy
+import subprocess
 import sys
 import threading
 import tkinter as tk
 from tkinter import filedialog, scrolledtext
 
-# Used later by the .exe to test the generated code
+# Used by the .exe to test the generated code
 if "--run-tests" in sys.argv:
     import pytest
     if sys.stdout is None:
         sys.stdout = sys.stderr = open("test_report.txt", "w")
     sys.path.insert(0, os.getcwd())
     sys.exit(pytest.main(["-q", "-p", "no:cacheprovider"]))
+
+# Used by the .exe to play the generated game
+if "--play" in sys.argv:
+    folder = sys.argv[-1]
+    os.chdir(folder)
+    sys.path.insert(0, folder)
+    runpy.run_path(os.path.join(folder, "main.py"), run_name="__main__")
+    sys.exit()
 
 from agent.core import run_agent
 
@@ -21,10 +31,7 @@ root.geometry("750x550")
 root.columnconfigure(1, weight=1)
 root.rowconfigure(5, weight=1)
 
-key = tk.StringVar()
-doc = tk.StringVar()
-view = tk.StringVar()
-out = tk.StringVar()
+key, doc, view, out = (tk.StringVar() for _ in range(4))
 messages = queue.Queue()
 
 
@@ -65,13 +72,30 @@ def start():
     if not (key.get().strip() and all(files) and out.get()):
         log_box.insert("end", "Please fill in all four fields.\n")
         return
-    button.config(state="disabled")
+    start_button.config(state="disabled")
     args = (key.get().strip(), files, out.get())
     threading.Thread(target=work, args=(args,), daemon=True).start()
 
 
-button = tk.Button(root, text="Start", command=start, width=20)
-button.grid(row=4, column=1, pady=8)
+def play():
+    folder = os.path.abspath(out.get())
+    if not os.path.isfile(os.path.join(folder, "main.py")):
+        log_box.insert("end", "No game found. Click Start first.\n")
+        return
+    cmd = [sys.executable]
+    if not getattr(sys, "frozen", False):
+        cmd.append(os.path.abspath(__file__))
+    env = dict(os.environ, PYINSTALLER_RESET_ENVIRONMENT="1")
+    subprocess.Popen(cmd + ["--play", folder], env=env)
+
+
+buttons = tk.Frame(root)
+buttons.grid(row=4, column=1, pady=8)
+start_button = tk.Button(buttons, text="Start", command=start, width=16)
+start_button.pack(side="left", padx=5)
+tk.Button(buttons, text="Play Game", command=play, width=16).pack(
+    side="left", padx=5)
+
 log_box = scrolledtext.ScrolledText(root)
 log_box.grid(row=5, column=0, columnspan=3, sticky="nsew", padx=8, pady=8)
 
@@ -80,7 +104,7 @@ def show_messages():
     while not messages.empty():
         text = messages.get()
         if text is None:
-            button.config(state="normal")
+            start_button.config(state="normal")
         else:
             log_box.insert("end", f"{text}\n")
             log_box.see("end")
