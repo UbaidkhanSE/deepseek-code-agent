@@ -1,0 +1,7 @@
+.venv/
+output/
+__pycache__/
+.env
+build/
+dist/
+docs/Task1-EN.docx
